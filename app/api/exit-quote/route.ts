@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cgGet } from "@/lib/coingecko";
+import { jupiterHeaders } from "@/lib/jupiter";
 import type { ExitQuote } from "@/lib/types";
 import { toRawUnits } from "@/lib/token-units";
 
@@ -15,10 +16,6 @@ export async function GET(request: NextRequest) {
   if (!MINT_PATTERN.test(mint) || !Number.isFinite(sizeUsd) || sizeUsd < 0.01 || sizeUsd > 10_000_000) {
     return NextResponse.json({ error: "Provide a valid Solana token mint and a size between $0.01 and $10,000,000." }, { status: 400 });
   }
-  if (!process.env.JUPITER_API_KEY) {
-    return NextResponse.json({ error: "JUPITER_API_KEY is not configured on the server." }, { status: 503 });
-  }
-
   try {
     const token = await cgGet<{ data?: { attributes?: { name?: string; symbol?: string; address?: string; decimals?: number; price_usd?: string; total_reserve_in_usd?: string } } }>(
       `/onchain/networks/solana/tokens/${encodeURIComponent(mint)}`
@@ -39,7 +36,7 @@ export async function GET(request: NextRequest) {
     quoteUrl.searchParams.set("amount", inputAmountRaw);
 
     const quoteResponse = await fetch(quoteUrl, {
-      headers: { accept: "application/json", "x-api-key": process.env.JUPITER_API_KEY },
+      headers: jupiterHeaders(),
       cache: "no-store",
       signal: AbortSignal.timeout(12_000),
     });

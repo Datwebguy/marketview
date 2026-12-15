@@ -20,6 +20,7 @@
 - Exit cost = requested USD notional minus quoted USDC output.
 - Exit cost bps = `exit cost / requested notional * 10,000`.
 - Funding carry requires a user-entered rate unit, settlement interval, position side, and horizon. The app does not infer missing units or intervals.
+- Basis-convergence scenarios apply the selected perpetual side: short perp benefits from positive basis converging; long perp benefits from negative basis converging.
 - Net estimate = funding component + user-assumed basis realization − quoted exit cost.
 
 ## Presentation Layer

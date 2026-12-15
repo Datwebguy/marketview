@@ -9,11 +9,7 @@ export async function GET() {
     solanaRpc: Boolean(process.env.SOLANA_RPC_URL),
   };
 
-  const status = !configured.coingecko
-    ? "configuration_required"
-    : configured.jupiter
-      ? "ready"
-      : "market_data_only";
+  const status = configured.coingecko ? "configured" : "configuration_required";
 
   return NextResponse.json({
     status,
@@ -22,9 +18,10 @@ export async function GET() {
     integrations: {
       coingecko: { configured: configured.coingecko, required: true },
       jupiter: {
-        configured: configured.jupiter,
+        apiKeyConfigured: configured.jupiter,
+        apiKeyRequired: false,
         requiredFor: ["exit-quote", "size-scan"],
-        note: "Server-side API key required for quote-only requests.",
+        note: "Read-only Swap API V2 order quotes work without a taker or API key. A server-side API key is optional.",
       },
       solanaRpc: {
         configured: configured.solanaRpc,
@@ -37,6 +34,7 @@ export async function GET() {
       transactionSigning: false,
       custody: false,
     },
+    note: "Configuration status only; upstream API connectivity is checked when data is requested.",
   }, {
     headers: { "Cache-Control": "no-store" },
   });
