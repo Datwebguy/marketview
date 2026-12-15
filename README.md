@@ -43,6 +43,16 @@ npm run dev
 
 Open http://localhost:3000.
 
+## Checks
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+The unit tests use isolated market-response fixtures; production routes use live upstream APIs and do not substitute fixture data.
+
 ## Data flow
 
 1. Asset search calls CoinGecko `/search`.
