@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, ChevronDown, CircleHelp, Clock3, Database, ExternalLink, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Waves } from "lucide-react";
 import type { DerivativeTicker, ExitQuote } from "@/lib/types";
 import { compactMoney, money, percent, shortTime } from "@/lib/format";
@@ -25,6 +25,7 @@ export default function Home() {
   const [marketError, setMarketError] = useState<string | null>(null);
   const [loadingMarkets, setLoadingMarkets] = useState(false);
   const [searchText, setSearchText] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = useState<Asset[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -161,14 +162,14 @@ export default function Home() {
       </header>
 
       <section className="hero-row">
-        <div><div className="eyebrow">MARKET RESEARCH TERMINAL <span> / </span> LONG-TAIL MARKETS</div><h1>See the edge after the exit.</h1><p className="hero-copy">Compare perpetual funding and basis, then test the cost of exiting through Solana liquidity.</p></div>
-        <div className="hero-meta"><div className="meta-label">MARKET DATA SOURCE</div><div className="meta-value"><Database size={14} /> COINGECKO</div><div className="meta-caption">Live API response · No sample data</div></div>
+        <div><div className="eyebrow">MARKET RESEARCH TERMINAL <span> / </span> LONG-TAIL MARKETS</div><h1>Find the edge. Price the exit.</h1><p className="hero-copy">Compare perpetual funding and basis, then test the cost of exiting through Solana liquidity.</p></div>
+        <div className="hero-meta"><div className="meta-label">DATA SOURCES</div><div className="meta-value"><Database size={14} /> COINGECKO <span className="source-separator">+</span> JUPITER</div><div className="meta-caption">Derivatives data · Quote-only exit costs</div></div>
       </section>
 
       <section className="control-strip">
         <div className="asset-control" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setShowSearch(false); }}>
           <label htmlFor="asset-search">ASSET</label>
-          <div className="search-wrap"><Search size={15} /><input id="asset-search" value={searchText} onFocus={() => setShowSearch(true)} onChange={(event) => { setSearchText(event.target.value); setShowSearch(true); }} placeholder="Search CoinGecko assets" />{searching && <span className="tiny-spinner" />}</div>
+          <div className="search-wrap"><Search size={15} /><input ref={searchInputRef} id="asset-search" value={searchText} onFocus={() => setShowSearch(true)} onChange={(event) => { setSearchText(event.target.value); setShowSearch(true); }} placeholder="Search an asset, e.g. Bitcoin" />{searching && <span className="tiny-spinner" />}</div>
           {showSearch && (searchResults.length > 0 || searchError || (searchText.trim().length >= 2 && !searching)) && <div className="search-results" aria-label="Asset search results">{searchResults.map((result) => <button key={result.id} aria-pressed={asset?.id === result.id} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseAsset(result)} className="search-result">{result.image ? <img src={result.image} alt="" /> : <span className="coin-placeholder">{result.symbol.slice(0, 1)}</span>}<span><strong>{result.name}</strong><small>{result.symbol} · {result.id}</small></span>{result.rank && <em>#{result.rank}</em>}</button>)}{searchError ? <div className="search-message error-state" role="status">{searchError}</div> : searchResults.length === 0 && !searching ? <div className="search-message" role="status">No matching assets found.</div> : null}</div>}
         </div>
         <div className="control-divider" />
@@ -186,11 +187,12 @@ export default function Home() {
 
       <section className="main-grid">
         <div className="panel markets-panel">
-          <div className="panel-head"><div><div className="section-kicker">01 / DERIVATIVES</div><h2>Venue comparison</h2></div><div className="panel-badge"><span className="live-dot" /> LIVE SOURCE</div></div>
+          <div className="panel-head"><div><div className="section-kicker">01 / DERIVATIVES</div><h2>Venue comparison</h2><p className="panel-description">Funding, basis and liquidity across perpetual markets.</p></div><div className={`panel-badge ${marketFetchedAt && !marketError ? "source-active" : ""}`}>{marketFetchedAt && !marketError ? <><span className="live-dot" /> LIVE SOURCE</> : loadingMarkets ? "UPDATING" : "COINGECKO"}</div></div>
           <div className="table-scroll"><table><thead><tr><th>VENUE / CONTRACT</th><th>PERP PRICE</th><th>INDEX</th><th>BASIS</th><th>FUNDING RAW</th><th>OPEN INTEREST</th><th>24H VOLUME</th><th>LAST TRADE</th></tr></thead><tbody>
             {loadingMarkets && <tr><td colSpan={8} className="table-state">Loading CoinGecko derivatives data…</td></tr>}
             {!loadingMarkets && marketError && <tr><td colSpan={8} className="table-state error-state"><CircleHelp size={17} />{marketError}</td></tr>}
-            {!loadingMarkets && !marketError && sortedMarkets.length === 0 && <tr><td colSpan={8} className="table-state">No active perpetual markets returned for {asset?.symbol || "this asset"}. Try another asset.</td></tr>}
+            {!loadingMarkets && !marketError && !asset && <tr><td colSpan={8} className="table-state"><div className="market-onboarding"><span className="onboarding-icon"><Search size={19} /></span><strong>Start with a market</strong><span>Search CoinGecko to compare live perpetual funding, basis and open interest.</span><button type="button" onClick={() => { searchInputRef.current?.focus(); setShowSearch(true); }}>Choose an asset <ArrowUpRight size={14} /></button></div></td></tr>}
+            {!loadingMarkets && !marketError && asset && sortedMarkets.length === 0 && <tr><td colSpan={8} className="table-state">No active perpetual markets returned for {asset.symbol}. Try another asset.</td></tr>}
             {!loadingMarkets && sortedMarkets.map((row) => { const b = basisPct(row); const active = currentMarket?.exchange_id === row.exchange_id && currentMarket?.symbol === row.symbol; return <tr key={`${row.exchange_id}-${row.symbol}`} tabIndex={0} role="button" aria-pressed={active} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedMarket(row); } }} onClick={() => setSelectedMarket(row)} className={active ? "active-row" : "market-row"}><td><div className="venue-name">{row.market}</div><div className="venue-symbol">{row.symbol} <span>· {row.contract_type}</span></div></td><td>{money(Number(row.price), 4)}</td><td>{money(row.index, 4)}</td><td><span className={`number-pill ${b !== null && b >= 0 ? "positive" : "negative"}`}>{b === null ? "—" : `${b >= 0 ? "+" : ""}${b.toFixed(4)}%`}</span></td><td><span className={`raw-rate ${rateTone(row.funding_rate)}`}>{Number(row.funding_rate).toPrecision(5)}</span></td><td>{compactMoney(row.open_interest)}</td><td>{compactMoney(row.volume_24h)}</td><td>{shortTime(row.last_traded_at)}</td></tr>; })}
           </tbody></table></div>
           <div className="panel-foot"><span>{marketSource}</span><span>Click a row to inspect its assumptions</span></div>
@@ -205,7 +207,7 @@ export default function Home() {
             <div className="detail-pair"><div><span>Spread</span><strong>{currentMarket.spread}</strong></div><div><span>OI</span><strong>{compactMoney(currentMarket.open_interest)}</strong></div></div>
             <div className="detail-pair"><div><span>Exchange ID</span><strong>{currentMarket.exchange_id}</strong></div><div><span>Index ID</span><strong>{currentMarket.index_id}</strong></div></div>
             <div className="assumption-note"><ShieldCheck size={15} /><span>Funding is not annualized. CoinGecko's response does not include a settlement interval in this endpoint.</span></div>
-          </> : <div className="empty-detail">Select a venue row to inspect its market fields.</div>}
+          </> : <div className="empty-detail">{asset ? "Select a venue to inspect its funding, basis and contract fields." : "Choose an asset to see its most active perpetual contract and assumptions."}</div>}
         </aside>
       </section>
 
