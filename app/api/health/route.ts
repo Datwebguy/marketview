@@ -9,14 +9,28 @@ export async function GET() {
     solanaRpc: Boolean(process.env.SOLANA_RPC_URL),
   };
 
+  const status = !configured.coingecko
+    ? "configuration_required"
+    : configured.jupiter
+      ? "ready"
+      : "market_data_only";
+
   return NextResponse.json({
-    status: configured.coingecko ? "ready_for_live_data" : "configuration_required",
+    status,
     service: "MarketView",
     checkedAt: new Date().toISOString(),
     integrations: {
       coingecko: { configured: configured.coingecko, required: true },
-      jupiter: { configured: configured.jupiter, required: false, note: "A key improves access limits where supported." },
-      solanaRpc: { configured: configured.solanaRpc, required: false, note: "Reserved for read-only Solana metadata checks." },
+      jupiter: {
+        configured: configured.jupiter,
+        requiredFor: ["exit-quote", "size-scan"],
+        note: "Server-side API key required for quote-only requests.",
+      },
+      solanaRpc: {
+        configured: configured.solanaRpc,
+        required: false,
+        note: "Reserved for read-only Solana metadata checks.",
+      },
     },
     safety: {
       readOnly: true,
