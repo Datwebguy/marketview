@@ -9,10 +9,9 @@ export function coingeckoHeaders(): HeadersInit {
 export async function cgGet<T>(path: string, params?: Record<string, string>): Promise<T> {
   const url = new URL(`${BASE_URL}${path}`);
   for (const [key, value] of Object.entries(params || {})) url.searchParams.set(key, value);
-  const response = await fetch(url, { headers: coingeckoHeaders(), next: { revalidate: 30 } });
+  const response = await fetch(url, { headers: coingeckoHeaders(), next: { revalidate: 30 }, signal: AbortSignal.timeout(12_000) });
   if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`CoinGecko request failed (${response.status}): ${body.slice(0, 240)}`);
+    throw new Error(`CoinGecko request failed (${response.status}). Check API access, endpoint availability, and plan limits.`);
   }
   return response.json() as Promise<T>;
 }
