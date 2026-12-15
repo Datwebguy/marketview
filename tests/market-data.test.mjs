@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isValidDerivativeTicker } from "../lib/market-data.ts";
+import { basisScenarioUsd } from "../lib/carry.ts";
+import { jupiterHeaders } from "../lib/jupiter.ts";
 
 const ticker = {
   market: "Example Exchange",
@@ -34,4 +36,19 @@ test("rejects missing rates, invalid indexes, and negative liquidity values", ()
 test("rejects non-perpetual rows and rows without venue identity", () => {
   assert.equal(isValidDerivativeTicker({ ...ticker, contract_type: "future" }), false);
   assert.equal(isValidDerivativeTicker({ ...ticker, exchange_id: "" }), false);
+});
+
+test("basis convergence scenario signs follow the selected perpetual side", () => {
+  assert.equal(basisScenarioUsd(2, 1000, 50, "short"), 10);
+  assert.equal(basisScenarioUsd(2, 1000, 50, "long"), -10);
+  assert.equal(basisScenarioUsd(-2, 1000, 50, "short"), -10);
+  assert.equal(basisScenarioUsd(-2, 1000, 50, "long"), 10);
+});
+
+test("Jupiter quotes omit the optional API key unless one is configured", () => {
+  assert.deepEqual(jupiterHeaders(undefined), { accept: "application/json" });
+  assert.deepEqual(jupiterHeaders("test-key"), {
+    accept: "application/json",
+    "x-api-key": "test-key",
+  });
 });

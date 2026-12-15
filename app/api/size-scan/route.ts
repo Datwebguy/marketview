@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cgGet } from "@/lib/coingecko";
+import { jupiterHeaders } from "@/lib/jupiter";
 import { toRawUnits } from "@/lib/token-units";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,6 @@ export async function GET(request: NextRequest) {
   if (!MINT_PATTERN.test(mint) || !Number.isFinite(baseSizeUsd) || !Number.isFinite(capSizeUsd) || baseSizeUsd < 0.01 || capSizeUsd < baseSizeUsd || capSizeUsd > 10_000_000) {
     return NextResponse.json({ error: "Provide a valid Solana mint, a positive starting size, and a test cap no lower than the starting size." }, { status: 400 });
   }
-  if (!process.env.JUPITER_API_KEY) {
-    return NextResponse.json({ error: "JUPITER_API_KEY is not configured on the server." }, { status: 503 });
-  }
-
   try {
     const token = await cgGet<{ data?: { attributes?: { decimals?: number; price_usd?: string } } }>(
       `/onchain/networks/solana/tokens/${encodeURIComponent(mint)}`
@@ -41,7 +38,7 @@ export async function GET(request: NextRequest) {
       url.searchParams.set("amount", amount);
 
       const response = await fetch(url, {
-        headers: { accept: "application/json", "x-api-key": process.env.JUPITER_API_KEY },
+        headers: jupiterHeaders(),
         cache: "no-store",
         signal: AbortSignal.timeout(12_000),
       });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, ChevronDown, CircleHelp, Clock3, Database, ExternalLink, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Waves } from "lucide-react";
 import type { DerivativeTicker, ExitQuote } from "@/lib/types";
 import { compactMoney, money, percent, shortTime } from "@/lib/format";
+import { basisScenarioUsd } from "@/lib/carry";
 
 type Asset = { id: string; name: string; symbol: string; rank: number | null; image: string | null };
 type MarketResponse = { markets: DerivativeTicker[]; source: string; fetchedAt: string; error?: string };
@@ -41,7 +42,7 @@ export default function Home() {
   const [horizonHours, setHorizonHours] = useState("");
   const [intervalHours, setIntervalHours] = useState("");
   const [rateUnit, setRateUnit] = useState("unset");
-  const [positionSide, setPositionSide] = useState("unset");
+  const [positionSide, setPositionSide] = useState<"unset" | "short" | "long">("unset");
   const [basisCapturePct, setBasisCapturePct] = useState("");
   const [costToleranceBps, setCostToleranceBps] = useState("");
   const [showAssumptions, setShowAssumptions] = useState(false);
@@ -103,7 +104,7 @@ export default function Home() {
     const capture = Number(basisCapturePct);
     const basisUsd = basisPctValue === null || basisCapturePct.trim() === "" || !Number.isFinite(capture) || capture < 0 || capture > 100
       ? null
-      : size * (basisPctValue / 100) * (capture / 100);
+      : basisScenarioUsd(basisPctValue, size, capture, positionSide);
     const quoteMatchesInputs = exitQuote?.mint === mint.trim() && exitQuote.sizeUsd === size;
     const exitCost = quoteMatchesInputs ? exitQuote.estimatedCostUsd : null;
     return { fundingUsd, basisUsd, exitCost, netUsd: exitCost === null || basisUsd === null ? null : fundingUsd + basisUsd - exitCost };
@@ -139,7 +140,7 @@ export default function Home() {
       if (basis === null) throw new Error("CoinGecko did not return a valid index price. Basis-dependent size analysis is unavailable.");
       const results: ScanPoint[] = (data.quotes || []).map((point: { sizeUsd: number; outputUsd: number; costUsd: number; costBps: number; priceImpactPct: string | null; routeLabels: string[] }) => {
         const fundingUsd = point.sizeUsd * signedRate * periods;
-        const basisUsd = point.sizeUsd * (basis / 100) * (Number(basisCapturePct) / 100);
+        const basisUsd = basisScenarioUsd(basis, point.sizeUsd, Number(basisCapturePct), positionSide);
         const netUsd = fundingUsd + basisUsd - point.costUsd;
         return { ...point, netUsd, passes: point.costBps <= Number(costToleranceBps) && netUsd > 0 };
       });
@@ -240,7 +241,7 @@ export default function Home() {
         {showAssumptions && <div className="assumption-controls">
           <div className="field"><label htmlFor="interval">FUNDING INTERVAL (HOURS)</label><input id="interval" type="number" min="0.01" step="0.5" value={intervalHours} onChange={(event) => setIntervalHours(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="rate-unit">RAW RATE UNIT</label><select id="rate-unit" value={rateUnit} onChange={(event) => setRateUnit(event.target.value)}><option value="unset">Not set</option><option value="decimal">Decimal fraction</option><option value="percent">Percent value</option></select></div>
-          <div className="field"><label htmlFor="side">POSITION SIDE</label><select id="side" value={positionSide} onChange={(event) => setPositionSide(event.target.value)}><option value="unset">Not set</option><option value="short">Short perp</option><option value="long">Long perp</option></select></div>
+          <div className="field"><label htmlFor="side">POSITION SIDE</label><select id="side" value={positionSide} onChange={(event) => { const side = event.target.value; if (side === "unset" || side === "short" || side === "long") setPositionSide(side); }}><option value="unset">Not set</option><option value="short">Short perp</option><option value="long">Long perp</option></select></div>
           <div className="field"><label htmlFor="horizon">HORIZON (HOURS)</label><input id="horizon" type="number" min="0.01" value={horizonHours} onChange={(event) => setHorizonHours(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="basis-capture">BASIS REALIZATION ASSUMPTION (%)</label><input id="basis-capture" type="number" min="0" max="100" value={basisCapturePct} onChange={(event) => setBasisCapturePct(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="tolerance">EXIT COST TOLERANCE (BPS)</label><input id="tolerance" type="number" min="0" value={costToleranceBps} onChange={(event) => setCostToleranceBps(event.target.value)} placeholder="Required" /></div>

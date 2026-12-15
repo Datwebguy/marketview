@@ -29,7 +29,8 @@ Copy `.env.example` to `.env.local` and set:
 ```bash
 COINGECKO_API_KEY=your_analyst_or_pro_key
 COINGECKO_API_BASE_URL=https://pro-api.coingecko.com/api/v3
-JUPITER_API_KEY=optional
+# Optional: quote-only Jupiter requests work without this key.
+JUPITER_API_KEY=
 ```
 
 Never expose the CoinGecko key in a `NEXT_PUBLIC_` variable. The server sends it in the `x-cg-pro-api-key` header.
@@ -59,13 +60,13 @@ The unit tests use isolated market-response fixtures; production routes use live
 2. Market comparison retrieves derivative exchange IDs from `/derivatives/exchanges/list`, then calls `/derivatives` for the selected CoinGecko coin ID and returned exchange IDs.
 3. Funding and OI values are displayed as returned. No funding interval or rate-unit conversion is assumed.
 4. Basis is derived from the returned perp `price` and underlying `index` fields.
-5. Exit estimation requests the Solana token record from CoinGecko Onchain API, converts the requested USD size into raw token units using the returned token price and decimals, then requests a quote from Jupiter `/swap/v2/order` to USDC. No `taker` is supplied, so the app receives a quote only.
+5. Exit estimation requests the Solana token record from CoinGecko Onchain API, converts the requested USD size into raw token units using the returned token price and decimals, then requests a quote from Jupiter `/swap/v2/order` to USDC. No `taker` is supplied, so the app receives a quote only. Per Jupiter's current API documentation, this quote-only request does not require an API key; `JUPITER_API_KEY` is optional.
 6. Net carry remains unavailable until the user supplies the raw rate unit, funding interval, position side, and horizon, and requests an exit quote.
 
 ## Known limitations in this first build
 
 - The size scan samples three user-selected notionals between a starting size and a test cap. It reports the largest tested point meeting the user's cost tolerance and positive model estimate. It does not claim to find a mathematically exact maximum.
-- The calculator excludes borrow costs, hedge mismatch, venue fees outside the returned quote, taxes, and funding-rate changes.
+- The calculator applies basis convergence with a side-aware sign (short perp benefits from positive-basis convergence; long perp benefits from negative-basis convergence), and excludes borrow costs, hedge mismatch, venue fees outside the returned quote, taxes, and funding-rate changes.
 - The current CoinGecko derivatives ticker endpoint does not return settlement intervals. MarketView requires the user to provide this assumption before calculating funding carry.
 - A quote is not a guaranteed fill and does not model future liquidity changes.
 
