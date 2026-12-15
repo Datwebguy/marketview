@@ -88,8 +88,8 @@ export default function Home() {
     const signedRate = positionSide === "short" ? perPayment : -perPayment;
     const periods = Number(horizonHours) / Number(intervalHours);
     const fundingUsd = Number(sizeUsd) * signedRate * periods;
-    const basisPctValue = basisPct(currentMarket) ?? 0;
-    const basisUsd = Number(sizeUsd) * (basisPctValue / 100) * (Number(basisCapturePct) / 100);
+    const basisPctValue = basisPct(currentMarket);
+    const basisUsd = basisPctValue === null ? null : Number(sizeUsd) * (basisPctValue / 100) * (Number(basisCapturePct) / 100);
     const exitCost = exitQuote?.estimatedCostUsd ?? null;
     return { fundingUsd, basisUsd, exitCost, netUsd: exitCost === null ? null : fundingUsd + basisUsd - exitCost };
   }, [currentMarket, rateUnit, intervalHours, positionSide, horizonHours, sizeUsd, basisCapturePct, exitQuote]);
