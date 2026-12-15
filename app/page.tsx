@@ -25,6 +25,7 @@ export default function Home() {
   const [loadingMarkets, setLoadingMarkets] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState<Asset[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [selectedMarket, setSelectedMarket] = useState<DerivativeTicker | null>(null);
@@ -60,15 +61,22 @@ export default function Home() {
 
   useEffect(() => {
     const query = searchText.trim();
-    if (query.length < 2) { setSearchResults([]); return; }
+    if (query.length < 2) { setSearchResults([]); setSearchError(null); setSearching(false); return; }
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
       setSearching(true);
       try {
         const response = await fetch(`/api/assets?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-        const data = await response.json();
-        setSearchResults((data.assets || []) as Asset[]);
-      } catch { if (!controller.signal.aborted) setSearchResults([]); }
+        const data = await response.json() as { assets?: Asset[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "Unable to search CoinGecko assets.");
+        setSearchResults(Array.isArray(data.assets) ? data.assets : []);
+        setSearchError(null);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setSearchResults([]);
+          setSearchError(error instanceof Error ? error.message : "Asset search failed.");
+        }
+      }
       finally { if (!controller.signal.aborted) setSearching(false); }
     }, 350);
     return () => { controller.abort(); clearTimeout(timeout); };
@@ -82,17 +90,24 @@ export default function Home() {
   }), [markets]);
   const currentMarket = selectedMarket || sortedMarkets[0] || null;
   const carry = useMemo(() => {
-    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !Number(intervalHours) || Number(intervalHours) <= 0) return null;
+    const interval = Number(intervalHours);
+    const horizon = Number(horizonHours);
+    const size = Number(sizeUsd);
+    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !Number.isFinite(interval) || interval <= 0 || !Number.isFinite(horizon) || horizon <= 0 || !Number.isFinite(size) || size < 0.01) return null;
     const rawRate = Number(currentMarket.funding_rate);
     const perPayment = rateUnit === "percent" ? rawRate / 100 : rawRate;
     const signedRate = positionSide === "short" ? perPayment : -perPayment;
-    const periods = Number(horizonHours) / Number(intervalHours);
-    const fundingUsd = Number(sizeUsd) * signedRate * periods;
+    const periods = horizon / interval;
+    const fundingUsd = size * signedRate * periods;
     const basisPctValue = basisPct(currentMarket);
-    const basisUsd = basisPctValue === null ? null : Number(sizeUsd) * (basisPctValue / 100) * (Number(basisCapturePct) / 100);
-    const exitCost = exitQuote?.estimatedCostUsd ?? null;
+    const capture = Number(basisCapturePct);
+    const basisUsd = basisPctValue === null || basisCapturePct.trim() === "" || !Number.isFinite(capture) || capture < 0 || capture > 100
+      ? null
+      : size * (basisPctValue / 100) * (capture / 100);
+    const quoteMatchesInputs = exitQuote?.mint === mint.trim() && exitQuote.sizeUsd === size;
+    const exitCost = quoteMatchesInputs ? exitQuote.estimatedCostUsd : null;
     return { fundingUsd, basisUsd, exitCost, netUsd: exitCost === null || basisUsd === null ? null : fundingUsd + basisUsd - exitCost };
-  }, [currentMarket, rateUnit, intervalHours, positionSide, horizonHours, sizeUsd, basisCapturePct, exitQuote]);
+  }, [currentMarket, rateUnit, intervalHours, positionSide, horizonHours, sizeUsd, basisCapturePct, exitQuote, mint]);
 
   async function runExitQuote() {
     setLoadingQuote(true); setQuoteError(null); setExitQuote(null);
@@ -107,7 +122,7 @@ export default function Home() {
 
   async function runSizeScan() {
     setLoadingScan(true); setScanError(null); setScanResults([]);
-    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(costToleranceBps) >= 0) || !(Number(basisCapturePct) >= 0)) {
+    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(sizeUsd) >= 0.01) || !(Number(scanCapUsd) >= Number(sizeUsd)) || !(Number(scanCapUsd) <= 10_000_000) || !(Number(costToleranceBps) >= 0) || !(Number(basisCapturePct) >= 0 && Number(basisCapturePct) <= 100)) {
       setScanError("Select a contract and set the rate unit, settlement interval, position side, horizon, basis-realization assumption, and cost tolerance before scanning.");
       setLoadingScan(false);
       return;
@@ -153,7 +168,7 @@ export default function Home() {
         <div className="asset-control" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setShowSearch(false); }}>
           <label htmlFor="asset-search">ASSET</label>
           <div className="search-wrap"><Search size={15} /><input id="asset-search" value={searchText} onFocus={() => setShowSearch(true)} onChange={(event) => { setSearchText(event.target.value); setShowSearch(true); }} placeholder="Search CoinGecko assets" />{searching && <span className="tiny-spinner" />}</div>
-          {showSearch && searchResults.length > 0 && <div className="search-results">{searchResults.map((result) => <button key={result.id} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseAsset(result)} className="search-result">{result.image ? <img src={result.image} alt="" /> : <span className="coin-placeholder">{result.symbol.slice(0, 1)}</span>}<span><strong>{result.name}</strong><small>{result.symbol} · {result.id}</small></span>{result.rank && <em>#{result.rank}</em>}</button>)}</div>}
+          {showSearch && (searchResults.length > 0 || searchError || (searchText.trim().length >= 2 && !searching)) && <div className="search-results" aria-label="Asset search results">{searchResults.map((result) => <button key={result.id} aria-pressed={asset?.id === result.id} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseAsset(result)} className="search-result">{result.image ? <img src={result.image} alt="" /> : <span className="coin-placeholder">{result.symbol.slice(0, 1)}</span>}<span><strong>{result.name}</strong><small>{result.symbol} · {result.id}</small></span>{result.rank && <em>#{result.rank}</em>}</button>)}{searchError ? <div className="search-message error-state" role="status">{searchError}</div> : searchResults.length === 0 && !searching ? <div className="search-message" role="status">No matching assets found.</div> : null}</div>}
         </div>
         <div className="control-divider" />
         <div className="selected-asset"><div className="asset-symbol">{asset ? asset.symbol.slice(0, 4) : "—"}</div><div><strong>{asset?.name || "No asset selected"}</strong><small>{asset?.id || "Search CoinGecko assets"}</small></div></div>
@@ -175,7 +190,7 @@ export default function Home() {
             {loadingMarkets && <tr><td colSpan={8} className="table-state">Loading CoinGecko derivatives data…</td></tr>}
             {!loadingMarkets && marketError && <tr><td colSpan={8} className="table-state error-state"><CircleHelp size={17} />{marketError}</td></tr>}
             {!loadingMarkets && !marketError && sortedMarkets.length === 0 && <tr><td colSpan={8} className="table-state">No active perpetual markets returned for {asset?.symbol || "this asset"}. Try another asset.</td></tr>}
-            {!loadingMarkets && sortedMarkets.map((row) => { const b = basisPct(row); const active = currentMarket?.exchange_id === row.exchange_id && currentMarket?.symbol === row.symbol; return <tr key={`${row.exchange_id}-${row.symbol}`} onClick={() => setSelectedMarket(row)} className={active ? "active-row" : "market-row"}><td><div className="venue-name">{row.market}</div><div className="venue-symbol">{row.symbol} <span>· {row.contract_type}</span></div></td><td>{money(Number(row.price), 4)}</td><td>{money(row.index, 4)}</td><td><span className={`number-pill ${b !== null && b >= 0 ? "positive" : "negative"}`}>{b === null ? "—" : `${b >= 0 ? "+" : ""}${b.toFixed(4)}%`}</span></td><td><span className={`raw-rate ${rateTone(row.funding_rate)}`}>{Number(row.funding_rate).toPrecision(5)}</span></td><td>{compactMoney(row.open_interest)}</td><td>{compactMoney(row.volume_24h)}</td><td>{shortTime(row.last_traded_at)}</td></tr>; })}
+            {!loadingMarkets && sortedMarkets.map((row) => { const b = basisPct(row); const active = currentMarket?.exchange_id === row.exchange_id && currentMarket?.symbol === row.symbol; return <tr key={`${row.exchange_id}-${row.symbol}`} tabIndex={0} role="button" aria-pressed={active} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedMarket(row); } }} onClick={() => setSelectedMarket(row)} className={active ? "active-row" : "market-row"}><td><div className="venue-name">{row.market}</div><div className="venue-symbol">{row.symbol} <span>· {row.contract_type}</span></div></td><td>{money(Number(row.price), 4)}</td><td>{money(row.index, 4)}</td><td><span className={`number-pill ${b !== null && b >= 0 ? "positive" : "negative"}`}>{b === null ? "—" : `${b >= 0 ? "+" : ""}${b.toFixed(4)}%`}</span></td><td><span className={`raw-rate ${rateTone(row.funding_rate)}`}>{Number(row.funding_rate).toPrecision(5)}</span></td><td>{compactMoney(row.open_interest)}</td><td>{compactMoney(row.volume_24h)}</td><td>{shortTime(row.last_traded_at)}</td></tr>; })}
           </tbody></table></div>
           <div className="panel-foot"><span>{marketSource}</span><span>Click a row to inspect its assumptions</span></div>
         </div>
@@ -197,9 +212,9 @@ export default function Home() {
         <div className="panel-head"><div><div className="section-kicker">03 / SOLANA LIQUIDITY CONTEXT</div><h2>Exit cost estimator</h2><p className="panel-description">Read-only Jupiter quote. No wallet, signing, or transaction submission.</p></div><div className="quote-source"><span className="live-dot" /> JUPITER SWAP API V2</div></div>
         <div className="calculator-grid">
           <div className="calc-inputs">
-            <div className="field"><label htmlFor="mint">SOLANA TOKEN MINT</label><input id="mint" value={mint} onChange={(event) => setMint(event.target.value)} spellCheck={false} placeholder="Paste Solana token mint" /></div>
-            <div className="field"><label htmlFor="size">NOTIONAL SIZE (USD)</label><input id="size" type="number" min="0.01" step="100" value={sizeUsd} onChange={(event) => setSizeUsd(event.target.value)} /></div>
-            <button className="primary-button" onClick={runExitQuote} disabled={loadingQuote || !mint.trim() || !(Number(sizeUsd) > 0)}>{loadingQuote ? <><span className="button-spinner" /> Requesting quote…</> : <><Search size={15} /> Get read-only exit quote</>}</button>
+            <div className="field"><label htmlFor="mint">SOLANA TOKEN MINT</label><input id="mint" value={mint} onChange={(event) => { setMint(event.target.value); setExitQuote(null); setScanResults([]); setQuoteError(null); }} spellCheck={false} placeholder="Paste Solana token mint" disabled={loadingQuote} /></div>
+            <div className="field"><label htmlFor="size">NOTIONAL SIZE (USD)</label><input id="size" type="number" min="0.01" max="10000000" step="100" value={sizeUsd} onChange={(event) => { setSizeUsd(event.target.value); setExitQuote(null); setScanResults([]); setQuoteError(null); }} disabled={loadingQuote} /></div>
+            <button className="primary-button" onClick={runExitQuote} disabled={loadingQuote || !mint.trim() || !(Number(sizeUsd) >= 0.01 && Number(sizeUsd) <= 10_000_000)}>{loadingQuote ? <><span className="button-spinner" /> Requesting quote…</> : <><Search size={15} /> Get read-only exit quote</>}</button>
             {quoteError && <div className="inline-error">{quoteError}</div>}
           </div>
           <div className="quote-results">
@@ -213,8 +228,8 @@ export default function Home() {
         </div>
         <div className="scan-strip">
           <div className="scan-intro"><strong>Test the size boundary</strong><span>Three live quote samples between your starting size and test cap. No execution.</span></div>
-          <div className="scan-cap"><label htmlFor="scan-cap">MAX TEST SIZE (USD)</label><input id="scan-cap" type="number" min={sizeUsd || "0.01"} step="500" value={scanCapUsd} onChange={(event) => setScanCapUsd(event.target.value)} placeholder="Set test cap" /></div>
-          <button className="secondary-button" onClick={runSizeScan} disabled={loadingScan || !mint.trim() || !(Number(sizeUsd) > 0) || !(Number(scanCapUsd) >= Number(sizeUsd)) || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(basisCapturePct) >= 0) || !(Number(costToleranceBps) >= 0)}>{loadingScan ? <><span className="button-spinner" /> Sampling quotes…</> : <><SlidersHorizontal size={14} /> Run size scan</>}</button>
+          <div className="scan-cap"><label htmlFor="scan-cap">MAX TEST SIZE (USD)</label><input id="scan-cap" type="number" min={sizeUsd || "0.01"} max="10000000" step="500" value={scanCapUsd} onChange={(event) => { setScanCapUsd(event.target.value); setScanResults([]); }} placeholder="Set test cap" /></div>
+          <button className="secondary-button" onClick={runSizeScan} disabled={loadingScan || !mint.trim() || !(Number(sizeUsd) >= 0.01) || !(Number(scanCapUsd) >= Number(sizeUsd) && Number(scanCapUsd) <= 10_000_000) || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(basisCapturePct) >= 0 && Number(basisCapturePct) <= 100) || !(Number(costToleranceBps) >= 0)}>{loadingScan ? <><span className="button-spinner" /> Sampling quotes…</> : <><SlidersHorizontal size={14} /> Run size scan</>}</button>
         </div>
         {scanError && <div className="inline-error scan-error">{scanError}</div>}
         {scanResults.length > 0 && <div className="scan-results"><div className="scan-summary"><span>LARGEST TESTED SIZE MEETING YOUR INPUTS</span><strong>{scanResults.filter((point) => point.passes).length ? money(Math.max(...scanResults.filter((point) => point.passes).map((point) => point.sizeUsd))) : "No tested size passed"}</strong><small>Pass = positive model estimate and exit cost within your tolerance. This is a sampled result, not a guarantee.</small></div><div className="table-scroll"><table className="scan-table"><thead><tr><th>TEST SIZE</th><th>EXIT COST</th><th>COST BPS</th><th>NET ESTIMATE</th><th>MODEL CHECK</th></tr></thead><tbody>{scanResults.map((point) => <tr key={point.sizeUsd}><td>{money(point.sizeUsd)}</td><td>{money(point.costUsd)}</td><td>{point.costBps.toFixed(2)}</td><td className={point.netUsd >= 0 ? "positive" : "negative"}>{money(point.netUsd)}</td><td><span className={`scan-status ${point.passes ? "pass" : "fail"}`}>{point.passes ? "WITHIN INPUTS" : "OUTSIDE INPUTS"}</span></td></tr>)}</tbody></table></div></div>}
@@ -226,7 +241,7 @@ export default function Home() {
           <div className="field"><label htmlFor="interval">FUNDING INTERVAL (HOURS)</label><input id="interval" type="number" min="0.01" step="0.5" value={intervalHours} onChange={(event) => setIntervalHours(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="rate-unit">RAW RATE UNIT</label><select id="rate-unit" value={rateUnit} onChange={(event) => setRateUnit(event.target.value)}><option value="unset">Not set</option><option value="decimal">Decimal fraction</option><option value="percent">Percent value</option></select></div>
           <div className="field"><label htmlFor="side">POSITION SIDE</label><select id="side" value={positionSide} onChange={(event) => setPositionSide(event.target.value)}><option value="unset">Not set</option><option value="short">Short perp</option><option value="long">Long perp</option></select></div>
-          <div className="field"><label htmlFor="horizon">HORIZON (HOURS)</label><input id="horizon" type="number" min="1" value={horizonHours} onChange={(event) => setHorizonHours(event.target.value)} placeholder="Required" /></div>
+          <div className="field"><label htmlFor="horizon">HORIZON (HOURS)</label><input id="horizon" type="number" min="0.01" value={horizonHours} onChange={(event) => setHorizonHours(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="basis-capture">BASIS REALIZATION ASSUMPTION (%)</label><input id="basis-capture" type="number" min="0" max="100" value={basisCapturePct} onChange={(event) => setBasisCapturePct(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="tolerance">EXIT COST TOLERANCE (BPS)</label><input id="tolerance" type="number" min="0" value={costToleranceBps} onChange={(event) => setCostToleranceBps(event.target.value)} placeholder="Required" /></div>
         </div>}

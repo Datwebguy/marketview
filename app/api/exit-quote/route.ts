@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const mint = request.nextUrl.searchParams.get("mint")?.trim() || "";
   const sizeUsd = Number(request.nextUrl.searchParams.get("sizeUsd"));
 
-  if (!MINT_PATTERN.test(mint) || !Number.isFinite(sizeUsd) || sizeUsd <= 0 || sizeUsd > 10_000_000) {
+  if (!MINT_PATTERN.test(mint) || !Number.isFinite(sizeUsd) || sizeUsd < 0.01 || sizeUsd > 10_000_000) {
     return NextResponse.json({ error: "Provide a valid Solana token mint and a size between $0.01 and $10,000,000." }, { status: 400 });
   }
   if (!process.env.JUPITER_API_KEY) {

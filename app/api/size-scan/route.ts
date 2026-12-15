@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const baseSizeUsd = Number(request.nextUrl.searchParams.get("baseSizeUsd"));
   const capSizeUsd = Number(request.nextUrl.searchParams.get("capSizeUsd"));
 
-  if (!MINT_PATTERN.test(mint) || !Number.isFinite(baseSizeUsd) || !Number.isFinite(capSizeUsd) || baseSizeUsd <= 0 || capSizeUsd < baseSizeUsd || capSizeUsd > 10_000_000) {
+  if (!MINT_PATTERN.test(mint) || !Number.isFinite(baseSizeUsd) || !Number.isFinite(capSizeUsd) || baseSizeUsd < 0.01 || capSizeUsd < baseSizeUsd || capSizeUsd > 10_000_000) {
     return NextResponse.json({ error: "Provide a valid Solana mint, a positive starting size, and a test cap no lower than the starting size." }, { status: 400 });
   }
   if (!process.env.JUPITER_API_KEY) {

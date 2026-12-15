@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cgGet } from "@/lib/coingecko";
+import { isValidDerivativeTicker } from "@/lib/market-data";
 import type { DerivativeTicker } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -31,17 +32,7 @@ export async function GET(request: NextRequest) {
         throw new Error("CoinGecko returned an unexpected derivatives response.");
       }
 
-      const validRows = batch.filter((item) =>
-        item &&
-        item.contract_type === "perpetual" &&
-        item.exchange_id &&
-        item.symbol &&
-        Number.isFinite(Number(item.price)) &&
-        Number.isFinite(Number(item.index)) &&
-        Number.isFinite(Number(item.funding_rate)) &&
-        Number.isFinite(Number(item.open_interest)) &&
-        Number.isFinite(Number(item.volume_24h))
-      );
+      const validRows = batch.filter(isValidDerivativeTicker);
 
       markets.push(...validRows);
       pagesFetched = page;
