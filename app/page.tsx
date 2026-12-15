@@ -17,19 +17,19 @@ function basisPct(row: DerivativeTicker) {
 function rateTone(value: number) { return value > 0 ? "positive" : value < 0 ? "negative" : "neutral"; }
 
 export default function Home() {
-  const [asset, setAsset] = useState<Asset>({ id: "bitcoin", name: "Bitcoin", symbol: "BTC", rank: 1, image: null });
+  const [asset, setAsset] = useState<Asset | null>(null);
   const [markets, setMarkets] = useState<DerivativeTicker[]>([]);
   const [marketSource, setMarketSource] = useState("CoinGecko Pro API");
   const [marketFetchedAt, setMarketFetchedAt] = useState<string | null>(null);
   const [marketError, setMarketError] = useState<string | null>(null);
   const [loadingMarkets, setLoadingMarkets] = useState(false);
-  const [searchText, setSearchText] = useState("BTC");
+  const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState<Asset[]>([]);
   const [searching, setSearching] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [selectedMarket, setSelectedMarket] = useState<DerivativeTicker | null>(null);
-  const [mint, setMint] = useState("So11111111111111111111111111111111111111112");
-  const [sizeUsd, setSizeUsd] = useState("1000");
+  const [mint, setMint] = useState("");
+  const [sizeUsd, setSizeUsd] = useState("");
   const [exitQuote, setExitQuote] = useState<ExitQuote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
@@ -37,16 +37,16 @@ export default function Home() {
   const [scanResults, setScanResults] = useState<ScanPoint[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
   const [loadingScan, setLoadingScan] = useState(false);
-  const [horizonHours, setHorizonHours] = useState("24");
+  const [horizonHours, setHorizonHours] = useState("");
   const [intervalHours, setIntervalHours] = useState("");
   const [rateUnit, setRateUnit] = useState("unset");
   const [positionSide, setPositionSide] = useState("unset");
-  const [basisCapturePct, setBasisCapturePct] = useState("0");
+  const [basisCapturePct, setBasisCapturePct] = useState("");
   const [costToleranceBps, setCostToleranceBps] = useState("");
   const [showAssumptions, setShowAssumptions] = useState(false);
 
   const fetchMarkets = useCallback(async (coinId: string) => {
-    setLoadingMarkets(true); setMarketError(null); setSelectedMarket(null);
+    setLoadingMarkets(true); setMarketError(null); setSelectedMarket(null); setMarkets([]); setMarketFetchedAt(null);
     try {
       const response = await fetch(`/api/markets?coinId=${encodeURIComponent(coinId)}`, { cache: "no-store" });
       const data = await response.json() as MarketResponse;
@@ -56,7 +56,7 @@ export default function Home() {
     finally { setLoadingMarkets(false); }
   }, []);
 
-  useEffect(() => { void fetchMarkets(asset.id); }, [asset.id, fetchMarkets]);
+  useEffect(() => { if (asset) void fetchMarkets(asset.id); else { setMarkets([]); setMarketFetchedAt(null); } }, [asset, fetchMarkets]);
 
   useEffect(() => {
     const query = searchText.trim();
@@ -91,7 +91,7 @@ export default function Home() {
     const basisPctValue = basisPct(currentMarket);
     const basisUsd = basisPctValue === null ? null : Number(sizeUsd) * (basisPctValue / 100) * (Number(basisCapturePct) / 100);
     const exitCost = exitQuote?.estimatedCostUsd ?? null;
-    return { fundingUsd, basisUsd, exitCost, netUsd: exitCost === null ? null : fundingUsd + basisUsd - exitCost };
+    return { fundingUsd, basisUsd, exitCost, netUsd: exitCost === null || basisUsd === null ? null : fundingUsd + basisUsd - exitCost };
   }, [currentMarket, rateUnit, intervalHours, positionSide, horizonHours, sizeUsd, basisCapturePct, exitQuote]);
 
   async function runExitQuote() {
@@ -107,8 +107,8 @@ export default function Home() {
 
   async function runSizeScan() {
     setLoadingScan(true); setScanError(null); setScanResults([]);
-    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(costToleranceBps) >= 0)) {
-      setScanError("Select a contract and set the rate unit, settlement interval, position side, horizon, and cost tolerance before scanning.");
+    if (!currentMarket || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(costToleranceBps) >= 0) || !(Number(basisCapturePct) >= 0)) {
+      setScanError("Select a contract and set the rate unit, settlement interval, position side, horizon, basis-realization assumption, and cost tolerance before scanning.");
       setLoadingScan(false);
       return;
     }
@@ -120,7 +120,8 @@ export default function Home() {
       const perPayment = rateUnit === "percent" ? raw / 100 : raw;
       const signedRate = positionSide === "short" ? perPayment : -perPayment;
       const periods = Number(horizonHours) / Number(intervalHours);
-      const basis = basisPct(currentMarket) ?? 0;
+      const basis = basisPct(currentMarket);
+      if (basis === null) throw new Error("CoinGecko did not return a valid index price. Basis-dependent size analysis is unavailable.");
       const results: ScanPoint[] = (data.quotes || []).map((point: { sizeUsd: number; outputUsd: number; costUsd: number; costBps: number; priceImpactPct: string | null; routeLabels: string[] }) => {
         const fundingUsd = point.sizeUsd * signedRate * periods;
         const basisUsd = point.sizeUsd * (basis / 100) * (Number(basisCapturePct) / 100);
@@ -155,15 +156,15 @@ export default function Home() {
           {showSearch && searchResults.length > 0 && <div className="search-results">{searchResults.map((result) => <button key={result.id} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseAsset(result)} className="search-result">{result.image ? <img src={result.image} alt="" /> : <span className="coin-placeholder">{result.symbol.slice(0, 1)}</span>}<span><strong>{result.name}</strong><small>{result.symbol} · {result.id}</small></span>{result.rank && <em>#{result.rank}</em>}</button>)}</div>}
         </div>
         <div className="control-divider" />
-        <div className="selected-asset"><div className="asset-symbol">{asset.symbol.slice(0, 4)}</div><div><strong>{asset.name}</strong><small>{asset.id}</small></div></div>
-        <button className="refresh-button" onClick={() => fetchMarkets(asset.id)} disabled={loadingMarkets}><RefreshCw size={14} className={loadingMarkets ? "spin" : ""} /> Refresh data</button>
+        <div className="selected-asset"><div className="asset-symbol">{asset ? asset.symbol.slice(0, 4) : "—"}</div><div><strong>{asset?.name || "No asset selected"}</strong><small>{asset?.id || "Search CoinGecko assets"}</small></div></div>
+        <button className="refresh-button" onClick={() => asset && fetchMarkets(asset.id)} disabled={loadingMarkets || !asset}><RefreshCw size={14} className={loadingMarkets ? "spin" : ""} /> Refresh data</button>
         <div className="updated-at"><span className="status-pulse" />{marketFetchedAt ? `Updated ${new Date(marketFetchedAt).toLocaleTimeString()}` : "Waiting for data"}</div>
       </section>
 
       <section className="metric-grid">
-        <Metric label="PERP VENUES" value={loadingMarkets ? "…" : String(totals.venueCount)} detail="CoinGecko-listed venues" icon={<Activity size={15} />} />
-        <Metric label="OPEN INTEREST" value={loadingMarkets ? "…" : compactMoney(totals.openInterest)} detail="Combined across returned venues" icon={<Waves size={15} />} />
-        <Metric label="24H VOLUME" value={loadingMarkets ? "…" : compactMoney(totals.volume)} detail="Combined across returned venues" icon={<ArrowUpRight size={15} />} />
+        <Metric label="PERP VENUES" value={loadingMarkets ? "…" : asset && marketFetchedAt ? String(totals.venueCount) : "—"} detail="CoinGecko-listed venues" icon={<Activity size={15} />} />
+        <Metric label="OPEN INTEREST" value={loadingMarkets ? "…" : asset && marketFetchedAt ? compactMoney(totals.openInterest) : "—"} detail="Combined across returned venues" icon={<Waves size={15} />} />
+        <Metric label="24H VOLUME" value={loadingMarkets ? "…" : asset && marketFetchedAt ? compactMoney(totals.volume) : "—"} detail="Combined across returned venues" icon={<ArrowUpRight size={15} />} />
         <Metric label="SOLANA EXIT" value={exitQuote ? `${exitQuote.estimatedCostBps.toFixed(1)} bps` : "Not quoted"} detail={exitQuote ? money(exitQuote.estimatedCostUsd) + " estimated cost" : "Run a Jupiter quote below"} icon={<ArrowDownRight size={15} />} />
       </section>
 
@@ -173,7 +174,7 @@ export default function Home() {
           <div className="table-scroll"><table><thead><tr><th>VENUE / CONTRACT</th><th>PERP PRICE</th><th>INDEX</th><th>BASIS</th><th>FUNDING RAW</th><th>OPEN INTEREST</th><th>24H VOLUME</th><th>LAST TRADE</th></tr></thead><tbody>
             {loadingMarkets && <tr><td colSpan={8} className="table-state">Loading CoinGecko derivatives data…</td></tr>}
             {!loadingMarkets && marketError && <tr><td colSpan={8} className="table-state error-state"><CircleHelp size={17} />{marketError}</td></tr>}
-            {!loadingMarkets && !marketError && sortedMarkets.length === 0 && <tr><td colSpan={8} className="table-state">No active perpetual markets returned for {asset.symbol}. Try another asset.</td></tr>}
+            {!loadingMarkets && !marketError && sortedMarkets.length === 0 && <tr><td colSpan={8} className="table-state">No active perpetual markets returned for {asset?.symbol || "this asset"}. Try another asset.</td></tr>}
             {!loadingMarkets && sortedMarkets.map((row) => { const b = basisPct(row); const active = currentMarket?.exchange_id === row.exchange_id && currentMarket?.symbol === row.symbol; return <tr key={`${row.exchange_id}-${row.symbol}`} onClick={() => setSelectedMarket(row)} className={active ? "active-row" : "market-row"}><td><div className="venue-name">{row.market}</div><div className="venue-symbol">{row.symbol} <span>· {row.contract_type}</span></div></td><td>{money(Number(row.price), 4)}</td><td>{money(row.index, 4)}</td><td><span className={`number-pill ${b !== null && b >= 0 ? "positive" : "negative"}`}>{b === null ? "—" : `${b >= 0 ? "+" : ""}${b.toFixed(4)}%`}</span></td><td><span className={`raw-rate ${rateTone(row.funding_rate)}`}>{Number(row.funding_rate).toPrecision(5)}</span></td><td>{compactMoney(row.open_interest)}</td><td>{compactMoney(row.volume_24h)}</td><td>{shortTime(row.last_traded_at)}</td></tr>; })}
           </tbody></table></div>
           <div className="panel-foot"><span>{marketSource}</span><span>Click a row to inspect its assumptions</span></div>
@@ -213,7 +214,7 @@ export default function Home() {
         <div className="scan-strip">
           <div className="scan-intro"><strong>Test the size boundary</strong><span>Three live quote samples between your starting size and test cap. No execution.</span></div>
           <div className="scan-cap"><label htmlFor="scan-cap">MAX TEST SIZE (USD)</label><input id="scan-cap" type="number" min={sizeUsd || "0.01"} step="500" value={scanCapUsd} onChange={(event) => setScanCapUsd(event.target.value)} placeholder="Set test cap" /></div>
-          <button className="secondary-button" onClick={runSizeScan} disabled={loadingScan || !mint.trim() || !(Number(sizeUsd) > 0) || !(Number(scanCapUsd) >= Number(sizeUsd)) || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(costToleranceBps) >= 0)}>{loadingScan ? <><span className="button-spinner" /> Sampling quotes…</> : <><SlidersHorizontal size={14} /> Run size scan</>}</button>
+          <button className="secondary-button" onClick={runSizeScan} disabled={loadingScan || !mint.trim() || !(Number(sizeUsd) > 0) || !(Number(scanCapUsd) >= Number(sizeUsd)) || rateUnit === "unset" || positionSide === "unset" || !(Number(intervalHours) > 0) || !(Number(horizonHours) > 0) || !(Number(basisCapturePct) >= 0) || !(Number(costToleranceBps) >= 0)}>{loadingScan ? <><span className="button-spinner" /> Sampling quotes…</> : <><SlidersHorizontal size={14} /> Run size scan</>}</button>
         </div>
         {scanError && <div className="inline-error scan-error">{scanError}</div>}
         {scanResults.length > 0 && <div className="scan-results"><div className="scan-summary"><span>LARGEST TESTED SIZE MEETING YOUR INPUTS</span><strong>{scanResults.filter((point) => point.passes).length ? money(Math.max(...scanResults.filter((point) => point.passes).map((point) => point.sizeUsd))) : "No tested size passed"}</strong><small>Pass = positive model estimate and exit cost within your tolerance. This is a sampled result, not a guarantee.</small></div><div className="table-scroll"><table className="scan-table"><thead><tr><th>TEST SIZE</th><th>EXIT COST</th><th>COST BPS</th><th>NET ESTIMATE</th><th>MODEL CHECK</th></tr></thead><tbody>{scanResults.map((point) => <tr key={point.sizeUsd}><td>{money(point.sizeUsd)}</td><td>{money(point.costUsd)}</td><td>{point.costBps.toFixed(2)}</td><td className={point.netUsd >= 0 ? "positive" : "negative"}>{money(point.netUsd)}</td><td><span className={`scan-status ${point.passes ? "pass" : "fail"}`}>{point.passes ? "WITHIN INPUTS" : "OUTSIDE INPUTS"}</span></td></tr>)}</tbody></table></div></div>}
@@ -225,13 +226,13 @@ export default function Home() {
           <div className="field"><label htmlFor="interval">FUNDING INTERVAL (HOURS)</label><input id="interval" type="number" min="0.01" step="0.5" value={intervalHours} onChange={(event) => setIntervalHours(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="rate-unit">RAW RATE UNIT</label><select id="rate-unit" value={rateUnit} onChange={(event) => setRateUnit(event.target.value)}><option value="unset">Not set</option><option value="decimal">Decimal fraction</option><option value="percent">Percent value</option></select></div>
           <div className="field"><label htmlFor="side">POSITION SIDE</label><select id="side" value={positionSide} onChange={(event) => setPositionSide(event.target.value)}><option value="unset">Not set</option><option value="short">Short perp</option><option value="long">Long perp</option></select></div>
-          <div className="field"><label htmlFor="horizon">HORIZON (HOURS)</label><input id="horizon" type="number" min="1" value={horizonHours} onChange={(event) => setHorizonHours(event.target.value)} /></div>
-          <div className="field"><label htmlFor="basis-capture">BASIS REALIZATION ASSUMPTION (%)</label><input id="basis-capture" type="number" min="0" max="100" value={basisCapturePct} onChange={(event) => setBasisCapturePct(event.target.value)} /></div>
+          <div className="field"><label htmlFor="horizon">HORIZON (HOURS)</label><input id="horizon" type="number" min="1" value={horizonHours} onChange={(event) => setHorizonHours(event.target.value)} placeholder="Required" /></div>
+          <div className="field"><label htmlFor="basis-capture">BASIS REALIZATION ASSUMPTION (%)</label><input id="basis-capture" type="number" min="0" max="100" value={basisCapturePct} onChange={(event) => setBasisCapturePct(event.target.value)} placeholder="Required" /></div>
           <div className="field"><label htmlFor="tolerance">EXIT COST TOLERANCE (BPS)</label><input id="tolerance" type="number" min="0" value={costToleranceBps} onChange={(event) => setCostToleranceBps(event.target.value)} placeholder="Required" /></div>
         </div>}
         <div className="carry-output">
           <div className="carry-cell"><span>ESTIMATED FUNDING COMPONENT</span><strong>{carry ? money(carry.fundingUsd) : "—"}</strong><small>{carry ? `${positionSide} perp · ${horizonHours}h horizon` : "Set rate unit and interval"}</small></div>
-          <div className="carry-cell"><span>BASIS SCENARIO</span><strong>{carry ? money(carry.basisUsd) : "—"}</strong><small>{basisCapturePct}% of calculated basis assumed realized</small></div>
+          <div className="carry-cell"><span>BASIS SCENARIO</span><strong>{carry?.basisUsd !== null && carry?.basisUsd !== undefined ? money(carry.basisUsd) : "—"}</strong><small>{basisCapturePct === "" ? "Enter an assumption" : `${basisCapturePct}% of calculated basis assumed realized`}</small></div>
           <div className="carry-cell"><span>ESTIMATED EXIT COST</span><strong>{exitQuote ? money(exitQuote.estimatedCostUsd) : "—"}</strong><small>{exitQuote ? `${exitQuote.estimatedCostBps.toFixed(2)} bps from Jupiter quote` : "Request a quote first"}</small></div>
           <div className="carry-cell net-cell"><span>NET ESTIMATE</span><strong>{carry?.netUsd !== null && carry?.netUsd !== undefined ? money(carry.netUsd) : "—"}</strong><small>{carry?.netUsd !== null && carry?.netUsd !== undefined ? "Model output, not a trade signal" : "Requires funding assumptions and exit quote"}</small></div>
         </div>
