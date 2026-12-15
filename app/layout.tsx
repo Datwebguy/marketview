@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import "./terminal.css";
+import "./dashboard.css";
 
 export const metadata: Metadata = {
-  title: "MarketView | Funding & Solana Exit Analysis",
-  description: "Research funding and basis across derivatives venues with live Solana exit quotes and visible assumptions.",
+  title: "MarketView | Perpetual Market Intelligence",
+  description: "Read-only CoinGecko derivatives market data, venue comparisons and asset-level context.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

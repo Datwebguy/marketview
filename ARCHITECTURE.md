@@ -1,21 +1,19 @@
 # Architecture — MarketView
 
 ## High-Level Flow
-1. User searches and selects a CoinGecko asset.
-2. Server fetches CoinGecko derivatives exchange IDs and derivative tickers for the selected coin ID.
-3. UI displays funding rate, open interest, volume, perp price, and index price from the API response.
-4. Basis is calculated from perp price and index price.
-5. User enters a Solana mint and USD notional. Server fetches token price and decimals from CoinGecko Onchain API.
-6. Server converts USD notional to raw token units and requests a Jupiter Swap API V2 quote to USDC without a taker or transaction execution.
-7. Calculator combines quote cost with funding and basis assumptions entered by the user.
-8. Size scan samples three live Jupiter quotes between a user-entered starting size and cap, then evaluates each against the user's cost tolerance and model assumptions.
+1. User searches for a CoinGecko asset through `/api/assets`.
+2. The selected asset ID is used by `/api/markets` to retrieve derivative exchange IDs and perpetual tickers.
+3. The dashboard displays returned derivative fields, venue details and source timestamps; it does not present them as spot-market data.
+4. The dashboard aggregates returned open interest, volume and venue count. Missing spot-price history and absolute market-cap data remain explicitly unavailable.
+5. Existing quote, carry and size-scan API routes remain backend contracts but are not called or presented by the dashboard.
 
 ## Data Layer
 - CoinGecko Pro API: asset search, derivatives exchange list, derivatives tickers, Solana token metadata.
 - Jupiter Swap API V2: read-only quote endpoint.
 - No private keys, wallet connections, transaction signing, or persistent market-data storage.
 
-## Calculation Layer
+## Retained Backend Calculation Layer
+These calculations belong to existing backend routes; the redesigned dashboard does not display their outputs.
 - Basis percentage = `(perp price - index price) / index price * 100`.
 - Exit cost = requested USD notional minus quoted USDC output.
 - Exit cost bps = `exit cost / requested notional * 10,000`.
@@ -24,10 +22,10 @@
 - Net estimate = funding component + user-assumed basis realization − quoted exit cost.
 
 ## Presentation Layer
-- Dense venue comparison table.
-- Selected contract detail with raw API fields and source timestamps.
-- Solana exit quote with price impact and route labels.
-- Explicit model assumptions and exclusions.
+- Read-only dashboard with asset search, a sortable perpetual-market table, concise source-backed market overview and selected asset details.
+- Show CoinGecko-reported derivative fields and source timestamps without relabeling them as spot data.
+- Historical spot chart is unavailable until a historical spot-price response is part of the backend contract; do not generate placeholder points.
+- Jupiter quote, carry and size-scan API routes remain backend contracts but are not part of the dashboard presentation.
 
 ## Non-Goals
 - Trade execution.
